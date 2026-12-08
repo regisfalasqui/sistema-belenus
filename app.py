@@ -87,6 +87,7 @@ def extrair_itens_pdf(pdf_path):
     """
     itens = []
     num_pedido = ''
+    tabela_iniciada = False
 
     with pdfplumber.open(pdf_path) as pdf:
         for page in pdf.pages:
@@ -105,26 +106,31 @@ def extrair_itens_pdf(pdf_path):
 
             # Encontrar a linha do cabeçalho da tabela
             header_idx = -1
-            for i, line in enumerate(lines):
+            for idx, line in enumerate(lines):
                 if 'Cód Forn' in line or 'Cod Forn' in line or 'CÓD FORN' in line or 'COD FORN' in line:
-                    header_idx = i
+                    header_idx = idx
                     break
 
-            if header_idx == -1:
+            if header_idx != -1:
+                tabela_iniciada = True
+                i = header_idx + 1
+            elif tabela_iniciada:
+                # Páginas seguintes podem não repetir o cabeçalho da tabela
+                i = 0
+            else:
                 continue
 
             # Processar linhas de itens (começam com número sequencial)
-            i = header_idx + 1
             while i < len(lines):
                 line = lines[i].strip()
 
                 # Parar ao encontrar linhas de rodapé
-                if any(x in line for x in ['Obs:', 'Dados do comprador', 'COMPRADOR:', 'Total']):
+                if any(x in line for x in ['Obs:', 'Dados do comprador', 'COMPRADOR:', 'Total Produtos:', 'Total Geral:']):
                     break
 
                 # Linhas de item começam com um número sequencial
                 match = re.match(r'^(\d+)\s+(\S+)', line)
-                if match:
+                if match and (header_idx != -1 or re.search(r'\d{2}/\d{2}/\d{4}', line)):
                     seq = match.group(1)
                     rest = line[len(seq):].strip()
 
@@ -177,9 +183,10 @@ def extrair_itens_pdf(pdf_path):
                         if i + 1 < len(lines):
                             next_line = lines[i + 1].strip()
                             if (next_line
+                                    and not re.match(r'^\d+$', next_line)
                                     and not re.match(r'^\d+\s+\S+', next_line)
                                     and not any(x in next_line for x in
-                                                ['Obs:', 'Dados', 'COMPRADOR', 'Total', 'Frete'])):
+                                                ['Obs:', 'Dados', 'COMPRADOR', 'Total Produtos', 'Total Geral', 'Frete'])):
                                 descricao += ' ' + next_line
                                 i += 1
 

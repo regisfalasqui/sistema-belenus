@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema Belenus - Processador de Pedidos</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f0f2f5;
+            color: #333;
+            min-height: 100vh;
+        }
+
+        /* HEADER */
+        .header {
+            background: linear-gradient(135deg, #1a237e 0%, #283593 50%, #3949ab 100%);
+            color: white;
+            padding: 15px 30px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: 1px;
+        }
+
+        .header h1 span {
+            color: #64b5f6;
+            font-weight: 300;
+        }
+
+        .header-info {
+            font-size: 13px;
+            opacity: 0.8;
+        }
+
+        .header-info .catalogo-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(255,255,255,0.15);
+            padding: 4px 12px;
+            border-radius: 20px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+
+        .status-dot.ok { background: #4caf50; }
+        .status-dot.erro { background: #f44336; }
+
+        /* MAIN CONTAINER */
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        /* CARDS */
+        .card {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+
+        .card-header {
+            background: #f8f9fa;
+            padding: 15px 20px;
+            border-bottom: 2px solid #e3e6ea;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .card-header h2 {
+            font-size: 16px;
+            color: #1a237e;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .card-body {
+            padding: 20px;
+        }
+
+        /* GRID */
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 768px) {
+            .grid-2 { grid-template-columns: 1fr; }
+        }
+
+        /* UPLOAD AREA */
+        .upload-area {
+            border: 3px dashed #c5cae9;
+            border-radius: 12px;
+            padding: 40px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: #f8f9ff;
+        }
+
+        .upload-area:hover, .upload-area.dragover {
+            border-color: #3949ab;
+            background: #e8eaf6;
+            transform: scale(1.01);
+        }
+
+        .upload-area .icon {
+            font-size: 48px;
+            margin-bottom: 10px;
+        }
+
+        .upload-area h3 {
+            color: #3949ab;
+            margin-bottom: 5px;
+        }
+
+        .upload-area p {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .upload-area input {
+            display: none;
+        }
+
+        /* BOTÕES */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-decoration: none;
+        }
+
+        .btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+        .btn:active { transform: translateY(0); }
+
+        .btn-primary { background: #3949ab; color: white; }
+        .btn-primary:hover { background: #283593; }
+
+        .btn-success { background: #2e7d32; color: white; }
+        .btn-success:hover { background: #1b5e20; }
+
+        .btn-danger { background: #c62828; color: white; }
+        .btn-danger:hover { background: #b71c1c; }
+
+        .btn-warning { background: #ef6c00; color: white; }
+        .btn-warning:hover { background: #e65100; }
+
+        .btn-sm { padding: 6px 12px; font-size: 12px; }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        /* TABELA */
+        .table-container {
+            overflow-x: auto;
+            border-radius: 8px;
+            border: 1px solid #e3e6ea;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        thead th {
+            background: #1a237e;
+            color: white;
+            padding: 12px 10px;
+            text-align: left;
+            font-weight: 600;
+            white-space: nowrap;
+            position: sticky;
+            top: 0;
+        }
+
+        tbody tr { transition: background 0.2s; }
+        tbody tr:nth-child(even) { background: #f8f9ff; }
+        tbody tr:hover { background: #e8eaf6; }
+
+        tbody td {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .badge-success { background: #e8f5e9; color: #2e7d32; }
+        .badge-danger { background: #ffebee; color: #c62828; }
+
+        /* ALERTAS */
+        .alert {
+            padding: 15px 20px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .alert-success { background: #e8f5e9; border-left: 4px solid #4caf50; color: #2e7d32; }
+        .alert-error { background: #ffebee; border-left: 4px solid #f44336; color: #c62828; }
+        .alert-warning { background: #fff3e0; border-left: 4px solid #ff9800; color: #e65100; }
+        .alert-info { background: #e3f2fd; border-left: 4px solid #2196f3; color: #1565c0; }
+
+        /* LOADING */
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 30px;
+        }
+
+        .loading.show { display: block; }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid #e3e6ea;
+            border-top-color: #3949ab;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: 0 auto 15px;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* MODAL DE CONFIRMAÇÃO */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-overlay.show { display: flex; }
+
+        .modal {
+            background: white;
+            border-radius: 16px;
+            padding: 30px;
+            max-width: 400px;
+            width: 90%;
+            text-align: center;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            animation: modalIn 0.3s ease;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.9); }
+            to { opacity: 1; transform: scale(1); }
+        }
+
+        .modal h3 { margin-bottom: 15px; color: #1a237e; }
+        .modal p { margin-bottom: 20px; color: #666; }
+
+        .modal .btn-group { justify-content: center; }
+
+        /* RESULTADO DO PROCESSAMENTO */
+        .resultado-processamento {
+            background: #f8f9ff;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 15px;
+        }
+
+        .resultado-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #e3e6ea;
+        }
+
+        .resultado-item:last-child { border-bottom: none; }
+
+        .resultado-label { color: #666; font-size: 14px; }
+        .resultado-valor { font-weight: 700; color: #1a237e; font-size: 14px; }
+
+        /* FOOTER */
+        .footer {
+            text-align: center;
+            padding: 20px;
+            color: #999;
+            font-size: 12px;
+        }
+
+        /* CONTADOR */
+        .counter {
+            background: #e8eaf6;
+            color: #1a237e;
+            padding: 2px 10px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        /* SEÇÃO CATÁLOGO */
+        .catalogo-section {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .catalogo-info {
+            flex: 1;
+        }
+
+        .catalogo-info p {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+
+        .catalogo-info .num {
+            font-size: 28px;
+            font-weight: 700;
+            color: #1a237e;
+        }
+
+        /* LISTA DE NÃO ENCONTRADOS */
+        .nao-encontrados-lista {
+            max-height: 150px;
+            overflow-y: auto;
+            background: #fff3e0;
+            border-radius: 8px;
+            padding: 10px;
+            margin-top: 10px;
+        }
+
+        .nao-encontrados-lista code {
+            display: inline-block;
+            background: #ffcc80;
+            padding: 2px 8px;
+            border-radius: 4px;
+            margin: 2px;
+            font-size: 12px;
+        }
+
+        /* EMPTY STATE */
+        .empty-state {
+            text-align: center;
+            padding: 50px 20px;
+            color: #999;
+        }
+
+        .empty-state .icon { font-size: 64px; margin-bottom: 15px; opacity: 0.5; }
+        .empty-state h3 { color: #666; margin-bottom: 10px; }
+
+        /* PDF FILES PREVIEW */
+        .pdf-files-list {
+            margin-top: 10px;
+        }
+
+        .pdf-file-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            background: #f0f4ff;
+            border-radius: 6px;
+            margin-bottom: 5px;
+            font-size: 13px;
+        }
+
+        .pdf-file-item .remove {
+            margin-left: auto;
+            cursor: pointer;
+            color: #c62828;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <!-- HEADER -->
+    <div class="header">
+        <div>
+            <h1>🔩 SISTEMA <span>BELENUS</span></h1>
+            <div style="font-size:12px; opacity:0.7; margin-top:3px;">Processador de Pedidos PDF → Excel</div>
+        </div>
+        <div class="header-info">
+            <div class="catalogo-status">
+                <span class="status-dot" id="statusDot"></span>
+                <span id="catalogoStatus">Carregando...</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <!-- ALERTAS -->
+        <div id="alertas"></div>
+
+        <!-- SEÇÃO 1: CATÁLOGO E UPLOAD PDF -->
+        <div class="grid-2">
+            <!-- CATÁLOGO FIXO -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>📋 Catálogo Fixo de Produtos</h2>
+                </div>
+                <div class="card-body">
+                    <div class="catalogo-section">
+                        <div class="catalogo-info">
+                            <p>Produtos cadastrados:</p>
+                            <div class="num" id="totalProdutos">-</div>
+                            <p style="margin-top:8px; font-size:12px; color:#999;" id="catalogoArquivo"></p>
+                        </div>
+                    </div>
+                    <hr style="margin: 15px 0; border: none; border-top: 1px solid #eee;">
+                    <p style="font-size:13px; color:#666; margin-bottom:10px;">
+                        Para atualizar o catálogo fixo, envie uma nova planilha:
+                    </p>
+                    <div class="upload-area" id="uploadCatalogo" onclick="document.getElementById('inputCatalogo').click()">
+                        <div class="icon">📊</div>
+                        <h3>Atualizar Catálogo</h3>
+                        <p>Clique ou arraste um arquivo .xlsx</p>
+                        <input type="file" id="inputCatalogo" accept=".xlsx,.xls" onchange="atualizarCatalogo(this.files[0])">
+                    </div>
+                </div>
+            </div>
+
+            <!-- UPLOAD PDF -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>📄 Importar PDF de Pedido</h2>
+                </div>
+                <div class="card-body">
+                    <div class="upload-area" id="uploadPdf"
+                         onclick="document.getElementById('inputPdf').click()"
+                         ondragover="event.preventDefault(); this.classList.add('dragover')"
+                         ondragleave="this.classList.remove('dragover')"
+                         ondrop="event.preventDefault(); this.classList.remove('dragover'); handlePdfDrop(event)">
+                        <div class="icon">📄</div>
+                        <h3>Enviar PDF(s) de Pedidos</h3>
+                        <p>Clique ou arraste PDFs de Ordens de Compra</p>
+                        <p style="font-size:11px; color:#999; margin-top:5px;">Aceita múltiplos PDFs</p>
+                        <input type="file" id="inputPdf" accept=".pdf" multiple onchange="adicionarPdfs(this.files)">
+                    </div>
+
+                    <div class="pdf-files-list" id="pdfFilesList"></div>
+
+                    <div style="margin-top: 15px; text-align: center;">
+                        <button class="btn btn-primary" id="btnProcessar" onclick="processarPdfs()" disabled>
+                            ⚙️ Processar PDF(s)
+                        </button>
+                    </div>
+
+                    <!-- Loading -->
+                    <div class="loading" id="loadingPdf">
+                        <div class="spinner"></div>
+                        <p>Processando PDF(s)... Aguarde.</p>
+                    </div>
+
+                    <!-- Resultado -->
+                    <div id="resultadoProcessamento" style="display:none;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SEÇÃO 2: PLANILHA PRINCIPAL -->
+        <div class="card">
+            <div class="card-header">
+                <h2>📑 Planilha Principal
+                    <span class="counter" id="totalRegistros">0</span>
+                </h2>
+                <div class="btn-group">
+                    <button class="btn btn-success" onclick="exportarExcel()">
+                        📥 Exportar Excel
+                    </button>
+                    <button class="btn btn-danger" onclick="confirmarLimpeza()">
+                        🗑️ Limpar Planilha
+                    </button>
+                </div>
+            </div>
+            <div class="card-body" style="padding: 0;">
+                <div class="table-container">
+                    <table id="tabelaPrincipal">
+                        <thead>
+                            <tr>
+                                <th style="width: 40px;">#</th>
+                                <th>Código Produto Belenus</th>
+                                <th>Descrição</th>
+                                <th>Qtd Embalagem</th>
+                                <th>Quantidade / Peças</th>
+                                <th>UN</th>
+                                <th>Nº Pedido</th>
+                                <th>Linha</th>
+                                <th>Catálogo</th>
+                                <th style="width: 60px;">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabelaBody">
+                        </tbody>
+                    </table>
+                </div>
+                <div class="empty-state" id="emptyState">
+                    <div class="icon">📋</div>
+                    <h3>Nenhum registro</h3>
+                    <p>Importe um PDF de pedido para começar</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CONFIRMAÇÃO -->
+    <div class="modal-overlay" id="modalConfirmacao">
+        <div class="modal">
+            <h3>⚠️ Confirmar Limpeza</h3>
+            <p>Deseja realmente apagar todos os registros da planilha? Esta ação não pode ser desfeita.</p>
+            <div class="btn-group">
+                <button class="btn btn-danger" onclick="limparPlanilha()">🗑️ Sim, Limpar</button>
+                <button class="btn btn-primary" onclick="fecharModal()">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">
+        Sistema Belenus v1.0 — Processador de Pedidos PDF → Excel
+    </div>
+
+    <script>
+        // ============================================
+        // ESTADO
+        // ============================================
+        let pdfsSelecionados = [];
+
+        // ============================================
+        // INICIALIZAÇÃO
+        // ============================================
+        document.addEventListener('DOMContentLoaded', () => {
+            carregarInfoCatalogo();
+            carregarDados();
+        });
+
+        // ============================================
+        // ALERTAS
+        // ============================================
+        function mostrarAlerta(tipo, mensagem, duracao = 5000) {
+            const icons = { success: '✅', error: '❌', warning: '⚠️', info: 'ℹ️' };
+            const alertas = document.getElementById('alertas');
+            const div = document.createElement('div');
+            div.className = `alert alert-${tipo}`;
+            div.innerHTML = `<span>${icons[tipo] || ''}</span><span>${mensagem}</span>`;
+            alertas.prepend(div);
+            if (duracao) {
+                setTimeout(() => div.remove(), duracao);
+            }
+        }
+
+        // ============================================
+        // CATÁLOGO
+        // ============================================
+        async function carregarInfoCatalogo() {
+            try {
+                const resp = await fetch('/api/catalogo/info');
+                const data = await resp.json();
+                document.getElementById('totalProdutos').textContent = data.total_produtos.toLocaleString('pt-BR');
+                document.getElementById('catalogoArquivo').textContent = `Arquivo: ${data.arquivo}`;
+
+                const dot = document.getElementById('statusDot');
+                const status = document.getElementById('catalogoStatus');
+                if (data.existe) {
+                    dot.className = 'status-dot ok';
+                    status.textContent = `Catálogo: ${data.total_produtos.toLocaleString('pt-BR')} produtos`;
+                } else {
+                    dot.className = 'status-dot erro';
+                    status.textContent = 'Catálogo não encontrado';
+                }
+            } catch (e) {
+                console.error('Erro ao carregar catálogo:', e);
+            }
+        }
+
+        async function atualizarCatalogo(arquivo) {
+            if (!arquivo) return;
+            const formData = new FormData();
+            formData.append('arquivo', arquivo);
+
+            try {
+                const resp = await fetch('/api/catalogo/atualizar', { method: 'POST', body: formData });
+                const data = await resp.json();
+                if (data.sucesso) {
+                    mostrarAlerta('success', data.mensagem);
+                    carregarInfoCatalogo();
+                } else {
+                    mostrarAlerta('error', data.erro);
+                }
+            } catch (e) {
+                mostrarAlerta('error', 'Erro ao atualizar catálogo');
+            }
+            document.getElementById('inputCatalogo').value = '';
+        }
+
+        // ============================================
+        // PDF MANAGEMENT
+        // ============================================
+        function handlePdfDrop(event) {
+            const files = event.dataTransfer.files;
+            adicionarPdfs(files);
+        }
+
+        function adicionarPdfs(files) {
+            for (const file of files) {
+                if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+                    pdfsSelecionados.push(file);
+                }
+            }
+            renderizarListaPdfs();
+            document.getElementById('inputPdf').value = '';
+        }
+
+        function removerPdf(index) {
+            pdfsSelecionados.splice(index, 1);
+            renderizarListaPdfs();
+        }
+
+        function renderizarListaPdfs() {
+            const lista = document.getElementById('pdfFilesList');
+            const btn = document.getElementById('btnProcessar');
+
+            if (pdfsSelecionados.length === 0) {
+                lista.innerHTML = '';
+                btn.disabled = true;
+                return;
+            }
+
+            btn.disabled = false;
+            lista.innerHTML = pdfsSelecionados.map((f, i) => `
+                <div class="pdf-file-item">
+                    📄 ${f.name}
+                    <span style="color:#999; font-size:11px;">(${(f.size / 1024).toFixed(1)} KB)</span>
+                    <span class="remove" onclick="removerPdf(${i})" title="Remover">✕</span>
+                </div>
+            `).join('');
+        }
+
+        // ============================================
+        // PROCESSAR PDFs
+        // ============================================
+        async function processarPdfs() {
+            if (pdfsSelecionados.length === 0) return;
+
+            const loading = document.getElementById('loadingPdf');
+            const resultado = document.getElementById('resultadoProcessamento');
+            loading.classList.add('show');
+            resultado.style.display = 'none';
+
+            const formData = new FormData();
+            pdfsSelecionados.forEach(f => formData.append('arquivos', f));
+
+            try {
+                const resp = await fetch('/api/pdf/processar', { method: 'POST', body: formData });
+                const data = await resp.json();
+
+                loading.classList.remove('show');
+
+                if (data.sucesso) {
+                    let html = `
+                        <div class="resultado-processamento">
+                            <h4 style="color:#1a237e; margin-bottom:12px;">📊 Resultado do Processamento</h4>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Pedidos processados:</span>
+                                <span class="resultado-valor">${data.pedidos_processados.join(', ')}</span>
+                            </div>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Itens adicionados:</span>
+                                <span class="resultado-valor">${data.total_itens_adicionados}</span>
+                            </div>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Encontrados no catálogo:</span>
+                                <span class="resultado-valor" style="color:#2e7d32;">✅ ${data.total_encontrados_catalogo}</span>
+                            </div>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Não encontrados:</span>
+                                <span class="resultado-valor" style="color:${data.total_nao_encontrados > 0 ? '#c62828' : '#2e7d32'};">
+                                    ${data.total_nao_encontrados > 0 ? '⚠️' : '✅'} ${data.total_nao_encontrados}
+                                </span>
+                            </div>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Total na planilha:</span>
+                                <span class="resultado-valor">${data.total_registros_planilha}</span>
+                            </div>
+                    `;
+
+                    if (data.nao_encontrados && data.nao_encontrados.length > 0) {
+                        html += `
+                            <div class="nao-encontrados-lista">
+                                <strong style="font-size:12px;">Códigos não encontrados no catálogo:</strong><br>
+                                ${data.nao_encontrados.map(c => `<code>${c}</code>`).join(' ')}
+                            </div>
+                        `;
+                    }
+
+                    html += '</div>';
+                    resultado.innerHTML = html;
+                    resultado.style.display = 'block';
+
+                    mostrarAlerta('success',
+                        `${data.total_itens_adicionados} item(ns) importado(s) com sucesso!`);
+
+                    // Limpar seleção
+                    pdfsSelecionados = [];
+                    renderizarListaPdfs();
+
+                    // Recarregar tabela
+                    carregarDados();
+                } else {
+                    mostrarAlerta('error', data.erro || 'Erro ao processar PDFs');
+                }
+            } catch (e) {
+                loading.classList.remove('show');
+                mostrarAlerta('error', 'Erro de conexão ao processar PDFs');
+                console.error(e);
+            }
+        }
+
+        // ============================================
+        // DADOS DA TABELA
+        // ============================================
+        async function carregarDados() {
+            try {
+                const resp = await fetch('/api/dados');
+                const data = await resp.json();
+                renderizarTabela(data.dados);
+                document.getElementById('totalRegistros').textContent = data.total;
+            } catch (e) {
+                console.error('Erro ao carregar dados:', e);
+            }
+        }
+
+        function renderizarTabela(dados) {
+            const tbody = document.getElementById('tabelaBody');
+            const empty = document.getElementById('emptyState');
+
+            if (!dados || dados.length === 0) {
+                tbody.innerHTML = '';
+                empty.style.display = 'block';
+                return;
+            }
+
+            empty.style.display = 'none';
+            tbody.innerHTML = dados.map((item, idx) => `
+                <tr>
+                    <td style="color:#999; font-size:11px;">${idx + 1}</td>
+                    <td><strong>${item.codigo_produto_belenus || ''}</strong></td>
+                    <td style="font-size:12px;">${item.descricao || item.descricao_catalogo || ''}</td>
+                    <td style="text-align:center; font-weight:700; color:#1a237e;">
+                        ${item.qtd_embalagem || '-'}
+                    </td>
+                    <td style="text-align:center;">${item.quantidade_pecas || ''}</td>
+                    <td style="text-align:center;">${item.unidade_medida || ''}</td>
+                    <td>${item.numero_pedido_cliente || ''}</td>
+                    <td style="text-align:center;">${item.numero_linha_cliente || ''}</td>
+                    <td style="text-align:center;">
+                        ${item.encontrado_catalogo
+                            ? '<span class="badge badge-success">✅ Sim</span>'
+                            : '<span class="badge badge-danger">❌ Não</span>'}
+                    </td>
+                    <td>
+                        <button class="btn btn-danger btn-sm" onclick="excluirRegistro(${idx})" title="Excluir">
+                            🗑️
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        // ============================================
+        // AÇÕES
+        // ============================================
+        async function excluirRegistro(indice) {
+            try {
+                const resp = await fetch('/api/dados/excluir', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ indice }),
+                });
+                const data = await resp.json();
+                if (data.sucesso) {
+                    carregarDados();
+                }
+            } catch (e) {
+                mostrarAlerta('error', 'Erro ao excluir registro');
+            }
+        }
+
+        function confirmarLimpeza() {
+            document.getElementById('modalConfirmacao').classList.add('show');
+        }
+
+        function fecharModal() {
+            document.getElementById('modalConfirmacao').classList.remove('show');
+        }
+
+        async function limparPlanilha() {
+            fecharModal();
+            try {
+                const resp = await fetch('/api/dados/limpar', { method: 'POST' });
+                const data = await resp.json();
+                if (data.sucesso) {
+                    mostrarAlerta('success', 'Planilha limpa com sucesso!');
+                    carregarDados();
+                    // Limpar resultado do processamento
+                    document.getElementById('resultadoProcessamento').style.display = 'none';
+                }
+            } catch (e) {
+                mostrarAlerta('error', 'Erro ao limpar planilha');
+            }
+        }
+
+        async function exportarExcel() {
+            try {
+                const resp = await fetch('/api/exportar');
+                if (!resp.ok) {
+                    const data = await resp.json();
+                    mostrarAlerta('warning', data.erro || 'Erro ao exportar');
+                    return;
+                }
+                const blob = await resp.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `Pedido_Belenus_${new Date().toISOString().slice(0,10)}.xlsx`;
+                a.click();
+                URL.revokeObjectURL(url);
+                mostrarAlerta('success', 'Excel exportado com sucesso!');
+            } catch (e) {
+                mostrarAlerta('error', 'Erro ao exportar Excel');
+            }
+        }
+    </script>
+</body>
+</html>

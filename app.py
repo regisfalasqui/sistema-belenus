@@ -73,133 +73,174 @@ def recarregar_catalogo():
 # ============================================================
 # PARSER DE PDF
 # ============================================================
+def _agrupar_celulas_pagina(chars, x_split_forn=61.5):
+    """Agrupa caracteres do PDF na ordem do fluxo em células individuais."""
+    runs = []
+    cur = []
+    for c in chars:
+        if not cur:
+            cur = [c]
+            continue
+        prev = cur[-1]
+        cross_col = (prev['x0'] < x_split_forn <= c['x0'])
+        if (
+            abs(c['top'] - prev['top']) > 2.0
+            or c['x0'] < prev['x0'] - 1.0
+            or (c['x0'] - prev['x1']) > 3.5
+            or cross_col
+        ):
+            runs.append(cur)
+            cur = [c]
+        else:
+            cur.append(c)
+    if cur:
+        runs.append(cur)
+
+    celulas = []
+    for r in runs:
+        txt = ''.join(c['text'] for c in r).strip()
+        if txt:
+            celulas.append({
+                'x0': r[0]['x0'],
+                'top': r[0]['top'],
+                'text': txt,
+            })
+    return celulas
+
+
+def _detectar_limites_colunas(celulas):
+    """Detecta as coordenadas horizontais das colunas da tabela a partir do cabeçalho."""
+    header_top = None
+    for c in celulas:
+        if c['text'] in ('Cód', 'Cod', 'CÓD', 'COD', 'Cód Forn', 'Cod Forn', 'CÓD FORN', 'COD FORN'):
+            header_top = c['top']
+            break
+    if header_top is None:
+        return None
+
+    linha_header = [c for c in celulas if abs(c['top'] - header_top) <= 3.0]
+    x_cod_forn = next((c['x0'] for c in linha_header if c['text'].startswith(('Cód', 'Cod', 'CÓD', 'COD')) and 'Código' not in c['text']), None)
+    x_codigo = next((c['x0'] for c in linha_header if c['text'].startswith(('Código', 'Codigo', 'CÓDIGO', 'CODIGO'))), None)
+    x_desc = next((c['x0'] for c in linha_header if c['text'].startswith(('Descrição', 'Descricao', 'DESCRI'))), None)
+    x_entrega = next((c['x0'] for c in linha_header if c['text'].startswith(('Entrega', 'ENTREGA'))), None)
+    x_un = next((c['x0'] for c in linha_header if c['text'].upper() == 'UN'), None)
+    x_qtde = next((c['x0'] for c in linha_header if c['text'].startswith(('Qtde', 'Qtd', 'QTDE', 'QTD'))), None)
+
+    if x_cod_forn is None or x_codigo is None:
+        return None
+
+    return {
+        'header_top': header_top,
+        'x_split_forn': x_cod_forn - 0.7,
+        'x_cod_end': x_codigo - 0.6,
+        'x_desc_start': (x_desc - 3.0) if x_desc is not None else (x_codigo + 55.0),
+        'x_entrega_start': (x_entrega - 5.0) if x_entrega is not None else 415.0,
+        'x_un_start': (x_un - 5.0) if x_un is not None else 468.0,
+        'x_qtde_start': (x_qtde - 15.0) if x_qtde is not None else 499.0,
+        'x_qtde_end': (x_qtde + 40.0) if x_qtde is not None else 555.0,
+    }
+
+
 def extrair_itens_pdf(pdf_path):
     """
-    Extrai itens de um PDF de Ordem de Compra.
-    Retorna lista de dicts com cod_forn, descricao, un, qtde, num_pedido.
-
-    Padrão do PDF:
-      # CódForn Código Descrição Entrega UN Qtde Vl_Unit IPI ...
-      ex: 2 CHIPCH4.0X40BCCHIPCH4.0X40BCPARAFUSO CHIPBOARD... 30/11/2026 PC 200,00 ...
-    O CódForn e Código têm o mesmo valor e ficam GRUDADOS no texto extraído.
-    Estratégia: o campo grudado tem o padrão (COD)(COD)(DESCRICAO), então
-    detectamos a repetição do código para extrair o código correto.
+    Extrai itens de um PDF de Ordem de Compra (suporta múltiplas páginas).
+    Usa as células em ordem de fluxo de `page.chars` para evitar números de item
+    grudados (>= 10) e sobreposição entre Cód Forn, Código e Descrição.
     """
     itens = []
     num_pedido = ''
-    tabela_iniciada = False
+    limites = None
 
     with pdfplumber.open(pdf_path) as pdf:
         for page in pdf.pages:
-            text = page.extract_text()
-            if not text:
-                continue
-
-            lines = text.split('\n')
-
-            # Extrair número do pedido
-            for line in lines:
-                match = re.search(r'ORDEM DE COMPRA\s*[-–]\s*N[º°]\s*([\d.]+)', line)
+            text = page.extract_text() or ''
+            if text and not num_pedido:
+                match = re.search(r'ORDEM DE COMPRA\s*[-–]\s*N[º°]\s*([\d.]+)', text)
                 if match:
                     num_pedido = match.group(1).replace('.', '')
-                    break
 
-            # Encontrar a linha do cabeçalho da tabela
-            header_idx = -1
-            for idx, line in enumerate(lines):
-                if 'Cód Forn' in line or 'Cod Forn' in line or 'CÓD FORN' in line or 'COD FORN' in line:
-                    header_idx = idx
-                    break
+            if not page.chars:
+                continue
 
-            if header_idx != -1:
-                tabela_iniciada = True
-                i = header_idx + 1
-            elif tabela_iniciada:
-                # Páginas seguintes podem não repetir o cabeçalho da tabela
-                i = 0
+            # Detectar cabeçalho na página (ou reutilizar limites da página anterior)
+            celulas_raw = _agrupar_celulas_pagina(
+                page.chars,
+                limites['x_split_forn'] if limites else 61.5
+            )
+            novos_limites = _detectar_limites_colunas(celulas_raw)
+            if novos_limites:
+                limites = novos_limites
+                if abs(limites['x_split_forn'] - 61.5) > 0.5:
+                    celulas_raw = _agrupar_celulas_pagina(page.chars, limites['x_split_forn'])
+                y_inicio = limites['header_top'] + 3.0
+            elif limites:
+                y_inicio = 0.0
             else:
                 continue
 
-            # Processar linhas de itens (começam com número sequencial)
-            while i < len(lines):
-                line = lines[i].strip()
+            # Limite inferior (rodapé)
+            footer_tops = [
+                c['top'] for c in celulas_raw
+                if c['top'] > y_inicio and any(
+                    c['text'].startswith(k)
+                    for k in ('Obs:', 'Dados do comprador', 'COMPRADOR:', 'Total Produtos:', 'Total Geral:')
+                )
+            ]
+            y_fim = min(footer_tops) - 2.0 if footer_tops else float('inf')
 
-                # Parar ao encontrar linhas de rodapé
-                if any(x in line for x in ['Obs:', 'Dados do comprador', 'COMPRADOR:', 'Total Produtos:', 'Total Geral:']):
-                    break
+            # Identificar âncoras de itens (número sequencial na coluna # + data na linha)
+            ancoras = []
+            for c in celulas_raw:
+                if (
+                    y_inicio <= c['top'] < y_fim
+                    and c['x0'] < limites['x_split_forn']
+                    and c['text'].isdigit()
+                ):
+                    linha = [r for r in celulas_raw if abs(r['top'] - c['top']) <= 2.5]
+                    if any(re.search(r'\d{2}/\d{2}/\d{4}', r['text']) for r in linha):
+                        ancoras.append(c)
 
-                # Linhas de item começam com um número sequencial
-                match = re.match(r'^(\d+)\s+(\S+)', line)
-                if match and (header_idx != -1 or re.search(r'\d{2}/\d{2}/\d{4}', line)):
-                    seq = match.group(1)
-                    rest = line[len(seq):].strip()
+            ancoras.sort(key=lambda c: c['top'])
 
-                    # -------------------------------------------------------
-                    # EXTRAÇÃO DO CÓD FORN
-                    # No PDF o texto vem: "COD_FORNCOD_FORN DESCRICAO DATE UN QTD..."
-                    # porque CódForn e Código são o mesmo campo.
-                    # Estratégia: pegar o primeiro token (bloco sem espaço) e
-                    # verificar se ele começa com repetição do próprio prefixo.
-                    # Ex: "CHIPCH4.0X40BCCHIPCH4.0X40BCPARAFUSO..."
-                    #  → token = "CHIPCH4.0X40BCCHIPCH4.0X40BCPARAFUSO"
-                    #  → cod = "CHIPCH4.0X40BC" (metade antes da repetição)
-                    # -------------------------------------------------------
-                    # Pegar o primeiro token (bloco compacto sem espaço)
-                    # Pode estar no formato "COD_FORNCOD_FORN..." (duplicado grudado)
-                    tok_match = re.match(r'^(\S+)', rest)
-                    if tok_match:
-                        token = tok_match.group(1)
+            for idx, anc in enumerate(ancoras):
+                item_top = anc['top']
+                prox_top = ancoras[idx + 1]['top'] - 2.5 if idx + 1 < len(ancoras) else y_fim
+                linha = [r for r in celulas_raw if abs(r['top'] - item_top) <= 2.5]
 
-                        # ---- Detectar e eliminar código duplicado ----
-                        # Percorre possíveis tamanhos do código (de 2 para cima)
-                        # e verifica se token[clen:clen+clen] == token[:clen]
-                        cod_forn = token  # fallback: token inteiro
-                        for clen in range(2, len(token)):
-                            prefix = token[:clen]
-                            if len(token) >= clen * 2 and token[clen:clen + clen] == prefix:
-                                cod_forn = prefix
-                                break
+                cod_forn = next(
+                    (r['text'] for r in linha if limites['x_split_forn'] <= r['x0'] < limites['x_cod_end']),
+                    ''
+                ).strip()
+                if not cod_forn:
+                    continue
 
-                        # Extrair UN e quantidade a partir da data no PDF
-                        # Padrão: dd/mm/yyyy UN QTD
-                        data_un_qtde = re.search(
-                            r'(\d{2}/\d{2}/\d{4})\s+'
-                            r'(PC|UND|UN|CX|KG|MT|M2|M|LT|PAR|JG|SC|DZ|GL|RL|CT|TB|PT|FD|BD|GR|CJ|PR|RS|EQ)\s+'
-                            r'([\d.,]+)',
-                            line
-                        )
-                        un = ''
-                        qtde = ''
-                        if data_un_qtde:
-                            un = data_un_qtde.group(2)
-                            qtde = data_un_qtde.group(3).replace('.', '').replace(',', '.')
+                un = next(
+                    (r['text'] for r in linha if limites['x_un_start'] <= r['x0'] < limites['x_qtde_start']),
+                    ''
+                ).strip()
 
-                        # Montar descrição: tudo entre o token e a data
-                        after_token = rest[len(token):].strip()
-                        desc_parts = re.split(r'\d{2}/\d{2}/\d{4}', after_token)
-                        descricao = desc_parts[0].strip() if desc_parts else ''
+                qtde_raw = next(
+                    (r['text'] for r in linha if limites['x_qtde_start'] <= r['x0'] < limites['x_qtde_end']),
+                    ''
+                ).strip()
+                qtde = qtde_raw.replace('.', '').replace(',', '.') if qtde_raw else ''
 
-                        # Verificar se a próxima linha é continuação da descrição
-                        if i + 1 < len(lines):
-                            next_line = lines[i + 1].strip()
-                            if (next_line
-                                    and not re.match(r'^\d+$', next_line)
-                                    and not re.match(r'^\d+\s+\S+', next_line)
-                                    and not any(x in next_line for x in
-                                                ['Obs:', 'Dados', 'COMPRADOR', 'Total Produtos', 'Total Geral', 'Frete'])):
-                                descricao += ' ' + next_line
-                                i += 1
+                # Descrição na linha principal + linhas de continuação até o próximo item
+                desc_partes = [
+                    r['text'] for r in sorted(celulas_raw, key=lambda r: (r['top'], r['x0']))
+                    if (item_top - 2.5) <= r['top'] < prox_top
+                    and limites['x_desc_start'] <= r['x0'] < limites['x_entrega_start']
+                ]
+                descricao = ' '.join(desc_partes).strip()
 
-                        itens.append({
-                            'seq': int(seq),
-                            'cod_forn': cod_forn,
-                            'descricao': descricao.strip(),
-                            'un': un,
-                            'qtde': qtde,
-                            'num_pedido': num_pedido,
-                        })
-
-                i += 1
+                itens.append({
+                    'seq': int(anc['text']),
+                    'cod_forn': cod_forn,
+                    'descricao': descricao,
+                    'un': un,
+                    'qtde': qtde,
+                    'num_pedido': num_pedido,
+                })
 
     return itens, num_pedido
 

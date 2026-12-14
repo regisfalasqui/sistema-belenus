@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sistema Belenus/COFEMA - Processador de Pedidos</title>
+    <title>Sistema Belenus/COFEMA/OVD - Processador de Pedidos</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -423,7 +423,7 @@
     <!-- HEADER -->
     <div class="header">
         <div>
-            <h1>🔩 SISTEMA <span>BELENUS/COFEMA</span></h1>
+            <h1>🔩 SISTEMA <span>BELENUS/COFEMA/OVD</span></h1>
             <div style="font-size:12px; opacity:0.7; margin-top:3px;">Processador de Pedidos PDF → Excel — Última atualização: 14/12/2026</div>
         </div>
         <div class="header-info">
@@ -494,6 +494,9 @@
                             <button class="btn" id="btnProcessarCofema" onclick="processarCofema()" disabled style="background:#ef6c00; color:#fff;">
                                 🏭 Processar COFEMA
                             </button>
+                            <button class="btn" id="btnProcessarOvd" onclick="processarOvd()" disabled style="background:#00897b; color:#fff;">
+                                🏢 Processar OVD
+                            </button>
                         </div>
                     </div>
 
@@ -521,6 +524,9 @@
                     </button>
                     <button class="btn btn-sm" id="tabCofema" onclick="alternarModo('cofema')" style="background:#e0e0e0; color:#333;">
                         COFEMA
+                    </button>
+                    <button class="btn btn-sm" id="tabOvd" onclick="alternarModo('ovd')" style="background:#e0e0e0; color:#333;">
+                        OVD
                     </button>
                     <button class="btn btn-success" onclick="exportarExcel()">
                         📥 Exportar Excel
@@ -573,7 +579,7 @@
     </div>
 
     <div class="footer">
-        Sistema Belenus/COFEMA — Processador de Pedidos PDF → Excel (Atualizado em 14/12/2026)
+        Sistema Belenus/COFEMA/OVD — Processador de Pedidos PDF → Excel (Atualizado em 14/12/2026)
     </div>
 
     <script>
@@ -676,16 +682,19 @@
             const lista = document.getElementById('pdfFilesList');
             const btnBelenus = document.getElementById('btnProcessar');
             const btnCofema = document.getElementById('btnProcessarCofema');
+            const btnOvd = document.getElementById('btnProcessarOvd');
 
             if (pdfsSelecionados.length === 0) {
                 lista.innerHTML = '';
                 btnBelenus.disabled = true;
                 btnCofema.disabled = true;
+                btnOvd.disabled = true;
                 return;
             }
 
             btnBelenus.disabled = false;
             btnCofema.disabled = false;
+            btnOvd.disabled = false;
             lista.innerHTML = pdfsSelecionados.map((f, i) => `
                 <div class="pdf-file-item">
                     📄 ${f.name}
@@ -700,16 +709,20 @@
         function atualizarAbasModo() {
             const tabBelenus = document.getElementById('tabBelenus');
             const tabCofema = document.getElementById('tabCofema');
+            const tabOvd = document.getElementById('tabOvd');
+            [tabBelenus, tabCofema, tabOvd].forEach(t => {
+                t.style.background = '#e0e0e0';
+                t.style.color = '#333';
+            });
             if (modoAtual === 'belenus') {
                 tabBelenus.style.background = '#1a237e';
                 tabBelenus.style.color = '#fff';
-                tabCofema.style.background = '#e0e0e0';
-                tabCofema.style.color = '#333';
-            } else {
+            } else if (modoAtual === 'cofema') {
                 tabCofema.style.background = '#ef6c00';
                 tabCofema.style.color = '#fff';
-                tabBelenus.style.background = '#e0e0e0';
-                tabBelenus.style.color = '#333';
+            } else {
+                tabOvd.style.background = '#00897b';
+                tabOvd.style.color = '#fff';
             }
         }
 
@@ -859,11 +872,72 @@
         }
 
         // ============================================
+        // PROCESSAR PDFs (OVD)
+        // ============================================
+        async function processarOvd() {
+            if (pdfsSelecionados.length === 0) return;
+
+            modoAtual = 'ovd';
+            atualizarAbasModo();
+
+            const loading = document.getElementById('loadingPdf');
+            const resultado = document.getElementById('resultadoProcessamento');
+            loading.classList.add('show');
+            resultado.style.display = 'none';
+
+            const formData = new FormData();
+            pdfsSelecionados.forEach(f => formData.append('arquivos', f));
+
+            try {
+                const resp = await fetch('/api/ovd/processar', { method: 'POST', body: formData });
+                const data = await resp.json();
+
+                loading.classList.remove('show');
+
+                if (data.sucesso) {
+                    resultado.innerHTML = `
+                        <div class="resultado-processamento">
+                            <h4 style="color:#00897b; margin-bottom:12px;">🏢 Resultado do Processamento (OVD)</h4>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Pedidos processados:</span>
+                                <span class="resultado-valor">${data.pedidos_processados.join(', ')}</span>
+                            </div>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Itens adicionados:</span>
+                                <span class="resultado-valor">${data.total_itens_adicionados}</span>
+                            </div>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Total na planilha OVD:</span>
+                                <span class="resultado-valor">${data.total_registros_planilha}</span>
+                            </div>
+                        </div>
+                    `;
+                    resultado.style.display = 'block';
+
+                    mostrarAlerta('success',
+                        `${data.total_itens_adicionados} item(ns) OVD importado(s) com sucesso!`);
+
+                    pdfsSelecionados = [];
+                    renderizarListaPdfs();
+                    carregarDados();
+                } else {
+                    mostrarAlerta('error', data.erro || 'Erro ao processar PDFs OVD');
+                }
+            } catch (e) {
+                loading.classList.remove('show');
+                mostrarAlerta('error', 'Erro de conexão ao processar PDFs OVD');
+                console.error(e);
+            }
+        }
+
+        // ============================================
         // DADOS DA TABELA
         // ============================================
         async function carregarDados() {
             try {
-                const url = modoAtual === 'cofema' ? '/api/cofema/dados' : '/api/dados';
+                const url = modoAtual === 'cofema'
+                    ? '/api/cofema/dados'
+                    : (modoAtual === 'ovd' ? '/api/ovd/dados' : '/api/dados');
                 const resp = await fetch(url);
                 const data = await resp.json();
                 renderizarTabela(data.dados);
@@ -886,6 +960,16 @@
                         <th>Quantidade</th>
                         <th>Descrição</th>
                         <th>Nº Pedido</th>
+                        <th style="width: 60px;">Ação</th>
+                    </tr>
+                `;
+            } else if (modoAtual === 'ovd') {
+                thead.innerHTML = `
+                    <tr>
+                        <th style="width: 40px;">#</th>
+                        <th>Código</th>
+                        <th>Quantidade</th>
+                        <th>Ordem de compra</th>
                         <th style="width: 60px;">Ação</th>
                     </tr>
                 `;
@@ -935,6 +1019,27 @@
                 return;
             }
 
+            if (modoAtual === 'ovd') {
+                tbody.innerHTML = dados.map((item, idx) => {
+                    const num = parseFloat(String(item.quantidade || '').replace(',', '.'));
+                    const qtdExibida = !isNaN(num) ? (Number.isInteger(num) ? num : num) : (item.quantidade || '');
+                    return `
+                        <tr>
+                            <td style="color:#999; font-size:11px;">${idx + 1}</td>
+                            <td><strong>${item.codigo || ''}</strong></td>
+                            <td>${qtdExibida}</td>
+                            <td>${item.ordem_compra || ''}</td>
+                            <td>
+                                <button class="btn btn-danger btn-sm" onclick="excluirRegistro(${idx})" title="Excluir">
+                                    🗑️
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+                return;
+            }
+
             tbody.innerHTML = dados.map((item, idx) => `
                 <tr>
                     <td style="color:#999; font-size:11px;">${idx + 1}</td>
@@ -966,7 +1071,9 @@
         // ============================================
         async function excluirRegistro(indice) {
             try {
-                const url = modoAtual === 'cofema' ? '/api/cofema/dados/excluir' : '/api/dados/excluir';
+                const url = modoAtual === 'cofema'
+                    ? '/api/cofema/dados/excluir'
+                    : (modoAtual === 'ovd' ? '/api/ovd/dados/excluir' : '/api/dados/excluir');
                 const resp = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -992,7 +1099,9 @@
         async function limparPlanilha() {
             fecharModal();
             try {
-                const url = modoAtual === 'cofema' ? '/api/cofema/dados/limpar' : '/api/dados/limpar';
+                const url = modoAtual === 'cofema'
+                    ? '/api/cofema/dados/limpar'
+                    : (modoAtual === 'ovd' ? '/api/ovd/dados/limpar' : '/api/dados/limpar');
                 const resp = await fetch(url, { method: 'POST' });
                 const data = await resp.json();
                 if (data.sucesso) {
@@ -1007,7 +1116,9 @@
 
         async function exportarExcel() {
             try {
-                const urlExport = modoAtual === 'cofema' ? '/api/cofema/exportar' : '/api/exportar';
+                const urlExport = modoAtual === 'cofema'
+                    ? '/api/cofema/exportar'
+                    : (modoAtual === 'ovd' ? '/api/ovd/exportar' : '/api/exportar');
                 const resp = await fetch(urlExport);
                 if (!resp.ok) {
                     const data = await resp.json();
@@ -1018,7 +1129,9 @@
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                const prefixo = modoAtual === 'cofema' ? 'Pedido_COFEMA' : 'Pedido_Belenus';
+                const prefixo = modoAtual === 'cofema'
+                    ? 'Pedido_COFEMA'
+                    : (modoAtual === 'ovd' ? 'Pedido_OVD' : 'Pedido_Belenus');
                 a.download = `${prefixo}_${new Date().toISOString().slice(0,10)}.xlsx`;
                 a.click();
                 URL.revokeObjectURL(url);

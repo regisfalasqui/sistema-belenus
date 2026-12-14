@@ -8,3 +8,4 @@ uploads/*.pdf
 exports/*.xlsx
 data/dados_planilha.json
 data/dados_cofema.json
+data/dados_ovd.json

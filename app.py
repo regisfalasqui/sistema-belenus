@@ -250,6 +250,7 @@ def extrair_itens_pdf(pdf_path):
 # ============================================================
 DADOS_PATH = os.path.join(DATA_DIR, 'dados_planilha.json')
 COFEMA_DADOS_PATH = os.path.join(DATA_DIR, 'dados_cofema.json')
+OVD_DADOS_PATH = os.path.join(DATA_DIR, 'dados_ovd.json')
 
 def _carregar_json(path):
     """Carrega lista de registros de um arquivo JSON."""
@@ -662,6 +663,158 @@ def exportar_excel_cofema():
 
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     filename = f'Pedido_COFEMA_{timestamp}.xlsx'
+    filepath = os.path.join(EXPORTS_DIR, filename)
+    wb.save(filepath)
+
+    return send_file(
+        filepath,
+        as_attachment=True,
+        download_name=filename,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+
+
+# ============================================================
+# ROTAS OVD (Código | Quantidade | Ordem de compra)
+# ============================================================
+@app.route('/api/ovd/processar', methods=['POST'])
+def processar_pdf_ovd():
+    """Processa um ou mais PDFs no padrão OVD (Código, Quantidade e Ordem de compra)."""
+    if 'arquivos' not in request.files:
+        return jsonify({'erro': 'Nenhum arquivo enviado'}), 400
+
+    arquivos = request.files.getlist('arquivos')
+    dados_atuais = _carregar_json(OVD_DADOS_PATH)
+
+    total_itens = 0
+    pedidos_processados = []
+
+    for arquivo in arquivos:
+        if not arquivo.filename.lower().endswith('.pdf'):
+            continue
+
+        temp_path = os.path.join(UPLOADS_DIR, f'temp_{uuid.uuid4().hex}.pdf')
+        arquivo.save(temp_path)
+
+        try:
+            itens, num_pedido = extrair_itens_pdf(temp_path)
+            pedidos_processados.append(num_pedido or arquivo.filename)
+
+            for item in itens:
+                dados_atuais.append({
+                    'codigo': item['cod_forn'],
+                    'quantidade': item['qtde'],
+                    'ordem_compra': item['num_pedido'],
+                    'linha': str(item['seq']),
+                })
+                total_itens += 1
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+
+    _salvar_json(OVD_DADOS_PATH, dados_atuais)
+
+    return jsonify({
+        'sucesso': True,
+        'total_itens_adicionados': total_itens,
+        'pedidos_processados': pedidos_processados,
+        'total_registros_planilha': len(dados_atuais),
+    })
+
+
+@app.route('/api/ovd/dados')
+def obter_dados_ovd():
+    """Retorna todos os registros da planilha OVD."""
+    dados = _carregar_json(OVD_DADOS_PATH)
+    return jsonify({'dados': dados, 'total': len(dados)})
+
+
+@app.route('/api/ovd/dados/limpar', methods=['POST'])
+def limpar_dados_ovd_route():
+    """Limpa todos os registros da planilha OVD."""
+    _salvar_json(OVD_DADOS_PATH, [])
+    return jsonify({'sucesso': True, 'mensagem': 'Planilha OVD limpa com sucesso'})
+
+
+@app.route('/api/ovd/dados/excluir', methods=['POST'])
+def excluir_registro_ovd():
+    """Exclui um registro específico da planilha OVD por índice."""
+    indice = request.json.get('indice')
+    if indice is None:
+        return jsonify({'erro': 'Índice não informado'}), 400
+
+    dados = _carregar_json(OVD_DADOS_PATH)
+    if 0 <= indice < len(dados):
+        removido = dados.pop(indice)
+        _salvar_json(OVD_DADOS_PATH, dados)
+        return jsonify({
+            'sucesso': True,
+            'mensagem': f'Registro {removido.get("codigo", "")} removido',
+            'total': len(dados),
+        })
+    return jsonify({'erro': 'Índice inválido'}), 400
+
+
+@app.route('/api/ovd/exportar')
+def exportar_excel_ovd():
+    """Exporta os dados OVD no modelo (Código | Quantidade | Ordem de compra)."""
+    dados = _carregar_json(OVD_DADOS_PATH)
+    if not dados:
+        return jsonify({'erro': 'Nenhum dado OVD para exportar'}), 400
+
+    from openpyxl.styles import Font, Alignment, Border, Side
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Plan1'
+
+    fonte_header = Font(name='Calibri', bold=True, size=11)
+    fonte_dado = Font(name='Calibri', size=11)
+    alinhamento = Alignment(horizontal='center', vertical='center')
+    borda = Border(
+        left=Side(style='thin', color='D0D0D0'),
+        right=Side(style='thin', color='D0D0D0'),
+        top=Side(style='thin', color='D0D0D0'),
+        bottom=Side(style='thin', color='D0D0D0'),
+    )
+
+    headers = ['Código', 'Quantidade', 'Ordem de compra']
+    for col, titulo in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=titulo)
+        cell.font = fonte_header
+        cell.alignment = alinhamento
+        cell.border = borda
+
+    for row_idx, item in enumerate(dados, 2):
+        c_cod = ws.cell(row=row_idx, column=1, value=str(item.get('codigo', '')).strip())
+        c_cod.font = fonte_dado
+        c_cod.alignment = alinhamento
+        c_cod.border = borda
+
+        qtd_raw = item.get('quantidade', '')
+        qtd_val = qtd_raw
+        try:
+            num = float(str(qtd_raw).replace(',', '.'))
+            qtd_val = int(num) if num.is_integer() else num
+        except (ValueError, TypeError):
+            pass
+
+        c_qtd = ws.cell(row=row_idx, column=2, value=qtd_val)
+        c_qtd.font = fonte_dado
+        c_qtd.alignment = alinhamento
+        c_qtd.border = borda
+
+        c_oc = ws.cell(row=row_idx, column=3, value=str(item.get('ordem_compra', '')).strip())
+        c_oc.font = fonte_dado
+        c_oc.alignment = alinhamento
+        c_oc.border = borda
+
+    ws.column_dimensions['A'].width = 20
+    ws.column_dimensions['B'].width = 16
+    ws.column_dimensions['C'].width = 22
+
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    filename = f'Pedido_OVD_{timestamp}.xlsx'
     filepath = os.path.join(EXPORTS_DIR, filename)
     wb.save(filepath)
 

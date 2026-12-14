@@ -564,6 +564,7 @@ def processar_pdf_cofema():
                 dados_atuais.append({
                     'codigo': item['cod_forn'],
                     'quantidade': item['qtde'],
+                    'descricao': item['descricao'],
                     'numero_pedido': item['num_pedido'],
                     'linha': str(item['seq']),
                 })
@@ -617,7 +618,7 @@ def excluir_registro_cofema():
 
 @app.route('/api/cofema/exportar')
 def exportar_excel_cofema():
-    """Exporta os dados COFEMA no modelo simples (Código | Quantidade)."""
+    """Exporta os dados COFEMA no modelo simples (Código | Quantidade | Descrição)."""
     dados = _carregar_json(COFEMA_DADOS_PATH)
     if not dados:
         return jsonify({'erro': 'Nenhum dado COFEMA para exportar'}), 400
@@ -634,6 +635,8 @@ def exportar_excel_cofema():
     c1.font = fonte
     c2 = ws.cell(row=1, column=2, value='Quantidade')
     c2.font = fonte
+    c3 = ws.cell(row=1, column=3, value='Descrição')
+    c3.font = fonte
 
     for row_idx, item in enumerate(dados, 2):
         cell_cod = ws.cell(row=row_idx, column=1, value=str(item.get('codigo', '')).strip())
@@ -650,8 +653,12 @@ def exportar_excel_cofema():
         cell_qtd = ws.cell(row=row_idx, column=2, value=qtd_val)
         cell_qtd.font = fonte
 
+        cell_desc = ws.cell(row=row_idx, column=3, value=str(item.get('descricao', '')).strip())
+        cell_desc.font = fonte
+
     ws.column_dimensions['A'].width = 14
     ws.column_dimensions['B'].width = 14
+    ws.column_dimensions['C'].width = 50
 
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     filename = f'Pedido_COFEMA_{timestamp}.xlsx'

@@ -884,6 +884,7 @@
                         <th style="width: 40px;">#</th>
                         <th>Código</th>
                         <th>Quantidade</th>
+                        <th>Descrição</th>
                         <th>Nº Pedido</th>
                         <th style="width: 60px;">Ação</th>
                     </tr>
@@ -921,6 +922,7 @@
                             <td style="color:#999; font-size:11px;">${idx + 1}</td>
                             <td><strong>${item.codigo || ''}</strong></td>
                             <td>${qtdExibida}</td>
+                            <td style="font-size:12px;">${item.descricao || ''}</td>
                             <td>${item.numero_pedido || ''}</td>
                             <td>
                                 <button class="btn btn-danger btn-sm" onclick="excluirRegistro(${idx})" title="Excluir">

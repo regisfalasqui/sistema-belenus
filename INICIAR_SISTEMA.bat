@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 echo ========================================
-echo   SISTEMA BELENUS - Processador de Pedidos
+echo   SISTEMA DE EXPORTAÇÃO - Processador de Pedidos
 echo ========================================
 echo.
 echo Iniciando servidor...

@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: sistema-belenus
+    name: sistema-de-exportacao
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt

@@ -487,9 +487,14 @@
                     <div class="pdf-files-list" id="pdfFilesList"></div>
 
                     <div style="margin-top: 15px; text-align: center;">
-                        <button class="btn btn-primary" id="btnProcessar" onclick="processarPdfs()" disabled>
-                            ⚙️ Processar PDF(s)
-                        </button>
+                        <div class="btn-group" style="justify-content: center; gap: 10px; flex-wrap: wrap;">
+                            <button class="btn btn-primary" id="btnProcessar" onclick="processarPdfs()" disabled>
+                                ⚙️ Processar Belenus
+                            </button>
+                            <button class="btn" id="btnProcessarCofema" onclick="processarCofema()" disabled style="background:#ef6c00; color:#fff;">
+                                🏭 Processar COFEMA
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Loading -->
@@ -510,7 +515,13 @@
                 <h2>📑 Planilha Principal
                     <span class="counter" id="totalRegistros">0</span>
                 </h2>
-                <div class="btn-group">
+                <div class="btn-group" style="flex-wrap: wrap;">
+                    <button class="btn btn-sm btn-primary" id="tabBelenus" onclick="alternarModo('belenus')">
+                        Belenus
+                    </button>
+                    <button class="btn btn-sm" id="tabCofema" onclick="alternarModo('cofema')" style="background:#e0e0e0; color:#333;">
+                        COFEMA
+                    </button>
                     <button class="btn btn-success" onclick="exportarExcel()">
                         📥 Exportar Excel
                     </button>
@@ -522,7 +533,7 @@
             <div class="card-body" style="padding: 0;">
                 <div class="table-container">
                     <table id="tabelaPrincipal">
-                        <thead>
+                        <thead id="tabelaHead">
                             <tr>
                                 <th style="width: 40px;">#</th>
                                 <th>Código Produto Belenus</th>
@@ -663,15 +674,18 @@
 
         function renderizarListaPdfs() {
             const lista = document.getElementById('pdfFilesList');
-            const btn = document.getElementById('btnProcessar');
+            const btnBelenus = document.getElementById('btnProcessar');
+            const btnCofema = document.getElementById('btnProcessarCofema');
 
             if (pdfsSelecionados.length === 0) {
                 lista.innerHTML = '';
-                btn.disabled = true;
+                btnBelenus.disabled = true;
+                btnCofema.disabled = true;
                 return;
             }
 
-            btn.disabled = false;
+            btnBelenus.disabled = false;
+            btnCofema.disabled = false;
             lista.innerHTML = pdfsSelecionados.map((f, i) => `
                 <div class="pdf-file-item">
                     📄 ${f.name}
@@ -681,11 +695,38 @@
             `).join('');
         }
 
+        let modoAtual = 'belenus';
+
+        function atualizarAbasModo() {
+            const tabBelenus = document.getElementById('tabBelenus');
+            const tabCofema = document.getElementById('tabCofema');
+            if (modoAtual === 'belenus') {
+                tabBelenus.style.background = '#1a237e';
+                tabBelenus.style.color = '#fff';
+                tabCofema.style.background = '#e0e0e0';
+                tabCofema.style.color = '#333';
+            } else {
+                tabCofema.style.background = '#ef6c00';
+                tabCofema.style.color = '#fff';
+                tabBelenus.style.background = '#e0e0e0';
+                tabBelenus.style.color = '#333';
+            }
+        }
+
+        function alternarModo(modo) {
+            modoAtual = modo;
+            atualizarAbasModo();
+            carregarDados();
+        }
+
         // ============================================
-        // PROCESSAR PDFs
+        // PROCESSAR PDFs (BELENUS)
         // ============================================
         async function processarPdfs() {
             if (pdfsSelecionados.length === 0) return;
+
+            modoAtual = 'belenus';
+            atualizarAbasModo();
 
             const loading = document.getElementById('loadingPdf');
             const resultado = document.getElementById('resultadoProcessamento');
@@ -704,7 +745,7 @@
                 if (data.sucesso) {
                     let html = `
                         <div class="resultado-processamento">
-                            <h4 style="color:#1a237e; margin-bottom:12px;">📊 Resultado do Processamento</h4>
+                            <h4 style="color:#1a237e; margin-bottom:12px;">📊 Resultado do Processamento (Belenus)</h4>
                             <div class="resultado-item">
                                 <span class="resultado-label">Pedidos processados:</span>
                                 <span class="resultado-valor">${data.pedidos_processados.join(', ')}</span>
@@ -743,13 +784,10 @@
                     resultado.style.display = 'block';
 
                     mostrarAlerta('success',
-                        `${data.total_itens_adicionados} item(ns) importado(s) com sucesso!`);
+                        `${data.total_itens_adicionados} item(ns) Belenus importado(s) com sucesso!`);
 
-                    // Limpar seleção
                     pdfsSelecionados = [];
                     renderizarListaPdfs();
-
-                    // Recarregar tabela
                     carregarDados();
                 } else {
                     mostrarAlerta('error', data.erro || 'Erro ao processar PDFs');
@@ -762,11 +800,71 @@
         }
 
         // ============================================
+        // PROCESSAR PDFs (COFEMA)
+        // ============================================
+        async function processarCofema() {
+            if (pdfsSelecionados.length === 0) return;
+
+            modoAtual = 'cofema';
+            atualizarAbasModo();
+
+            const loading = document.getElementById('loadingPdf');
+            const resultado = document.getElementById('resultadoProcessamento');
+            loading.classList.add('show');
+            resultado.style.display = 'none';
+
+            const formData = new FormData();
+            pdfsSelecionados.forEach(f => formData.append('arquivos', f));
+
+            try {
+                const resp = await fetch('/api/cofema/processar', { method: 'POST', body: formData });
+                const data = await resp.json();
+
+                loading.classList.remove('show');
+
+                if (data.sucesso) {
+                    resultado.innerHTML = `
+                        <div class="resultado-processamento">
+                            <h4 style="color:#ef6c00; margin-bottom:12px;">🏭 Resultado do Processamento (COFEMA)</h4>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Pedidos processados:</span>
+                                <span class="resultado-valor">${data.pedidos_processados.join(', ')}</span>
+                            </div>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Itens adicionados:</span>
+                                <span class="resultado-valor">${data.total_itens_adicionados}</span>
+                            </div>
+                            <div class="resultado-item">
+                                <span class="resultado-label">Total na planilha COFEMA:</span>
+                                <span class="resultado-valor">${data.total_registros_planilha}</span>
+                            </div>
+                        </div>
+                    `;
+                    resultado.style.display = 'block';
+
+                    mostrarAlerta('success',
+                        `${data.total_itens_adicionados} item(ns) COFEMA importado(s) com sucesso!`);
+
+                    pdfsSelecionados = [];
+                    renderizarListaPdfs();
+                    carregarDados();
+                } else {
+                    mostrarAlerta('error', data.erro || 'Erro ao processar PDFs COFEMA');
+                }
+            } catch (e) {
+                loading.classList.remove('show');
+                mostrarAlerta('error', 'Erro de conexão ao processar PDFs COFEMA');
+                console.error(e);
+            }
+        }
+
+        // ============================================
         // DADOS DA TABELA
         // ============================================
         async function carregarDados() {
             try {
-                const resp = await fetch('/api/dados');
+                const url = modoAtual === 'cofema' ? '/api/cofema/dados' : '/api/dados';
+                const resp = await fetch(url);
                 const data = await resp.json();
                 renderizarTabela(data.dados);
                 document.getElementById('totalRegistros').textContent = data.total;
@@ -776,8 +874,36 @@
         }
 
         function renderizarTabela(dados) {
+            const thead = document.getElementById('tabelaHead');
             const tbody = document.getElementById('tabelaBody');
             const empty = document.getElementById('emptyState');
+
+            if (modoAtual === 'cofema') {
+                thead.innerHTML = `
+                    <tr>
+                        <th style="width: 40px;">#</th>
+                        <th>Código</th>
+                        <th>Quantidade</th>
+                        <th>Nº Pedido</th>
+                        <th style="width: 60px;">Ação</th>
+                    </tr>
+                `;
+            } else {
+                thead.innerHTML = `
+                    <tr>
+                        <th style="width: 40px;">#</th>
+                        <th>Código Produto Belenus</th>
+                        <th>Descrição</th>
+                        <th>Qtd Embalagem</th>
+                        <th>Quantidade / Peças</th>
+                        <th>UN</th>
+                        <th>Nº Pedido</th>
+                        <th>Linha</th>
+                        <th>Catálogo</th>
+                        <th style="width: 60px;">Ação</th>
+                    </tr>
+                `;
+            }
 
             if (!dados || dados.length === 0) {
                 tbody.innerHTML = '';
@@ -786,6 +912,27 @@
             }
 
             empty.style.display = 'none';
+            if (modoAtual === 'cofema') {
+                tbody.innerHTML = dados.map((item, idx) => {
+                    const num = parseFloat(String(item.quantidade || '').replace(',', '.'));
+                    const qtdExibida = !isNaN(num) ? (Number.isInteger(num) ? num : num) : (item.quantidade || '');
+                    return `
+                        <tr>
+                            <td style="color:#999; font-size:11px;">${idx + 1}</td>
+                            <td><strong>${item.codigo || ''}</strong></td>
+                            <td>${qtdExibida}</td>
+                            <td>${item.numero_pedido || ''}</td>
+                            <td>
+                                <button class="btn btn-danger btn-sm" onclick="excluirRegistro(${idx})" title="Excluir">
+                                    🗑️
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+                return;
+            }
+
             tbody.innerHTML = dados.map((item, idx) => `
                 <tr>
                     <td style="color:#999; font-size:11px;">${idx + 1}</td>
@@ -817,7 +964,8 @@
         // ============================================
         async function excluirRegistro(indice) {
             try {
-                const resp = await fetch('/api/dados/excluir', {
+                const url = modoAtual === 'cofema' ? '/api/cofema/dados/excluir' : '/api/dados/excluir';
+                const resp = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ indice }),
@@ -842,12 +990,12 @@
         async function limparPlanilha() {
             fecharModal();
             try {
-                const resp = await fetch('/api/dados/limpar', { method: 'POST' });
+                const url = modoAtual === 'cofema' ? '/api/cofema/dados/limpar' : '/api/dados/limpar';
+                const resp = await fetch(url, { method: 'POST' });
                 const data = await resp.json();
                 if (data.sucesso) {
                     mostrarAlerta('success', 'Planilha limpa com sucesso!');
                     carregarDados();
-                    // Limpar resultado do processamento
                     document.getElementById('resultadoProcessamento').style.display = 'none';
                 }
             } catch (e) {
@@ -857,7 +1005,8 @@
 
         async function exportarExcel() {
             try {
-                const resp = await fetch('/api/exportar');
+                const urlExport = modoAtual === 'cofema' ? '/api/cofema/exportar' : '/api/exportar';
+                const resp = await fetch(urlExport);
                 if (!resp.ok) {
                     const data = await resp.json();
                     mostrarAlerta('warning', data.erro || 'Erro ao exportar');
@@ -867,7 +1016,8 @@
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `Pedido_Belenus_${new Date().toISOString().slice(0,10)}.xlsx`;
+                const prefixo = modoAtual === 'cofema' ? 'Pedido_COFEMA' : 'Pedido_Belenus';
+                a.download = `${prefixo}_${new Date().toISOString().slice(0,10)}.xlsx`;
                 a.click();
                 URL.revokeObjectURL(url);
                 mostrarAlerta('success', 'Excel exportado com sucesso!');

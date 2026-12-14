@@ -249,18 +249,27 @@ def extrair_itens_pdf(pdf_path):
 # ARMAZENAMENTO DA PLANILHA PRINCIPAL (em memória + JSON)
 # ============================================================
 DADOS_PATH = os.path.join(DATA_DIR, 'dados_planilha.json')
+COFEMA_DADOS_PATH = os.path.join(DATA_DIR, 'dados_cofema.json')
 
-def carregar_dados():
-    """Carrega os dados da planilha principal do arquivo JSON."""
-    if os.path.exists(DADOS_PATH):
-        with open(DADOS_PATH, 'r', encoding='utf-8') as f:
+def _carregar_json(path):
+    """Carrega lista de registros de um arquivo JSON."""
+    if os.path.exists(path):
+        with open(path, 'r', encoding='utf-8') as f:
             return json.load(f)
     return []
 
+def _salvar_json(path, dados):
+    """Salva lista de registros em um arquivo JSON."""
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(dados, f, ensure_ascii=False, indent=2)
+
+def carregar_dados():
+    """Carrega os dados da planilha principal do arquivo JSON."""
+    return _carregar_json(DADOS_PATH)
+
 def salvar_dados(dados):
     """Salva os dados da planilha principal no arquivo JSON."""
-    with open(DADOS_PATH, 'w', encoding='utf-8') as f:
-        json.dump(dados, f, ensure_ascii=False, indent=2)
+    _salvar_json(DADOS_PATH, dados)
 
 def limpar_dados():
     """Limpa todos os dados da planilha principal."""
@@ -523,6 +532,138 @@ def buscar_catalogo(codigo):
     if info:
         return jsonify({'encontrado': True, 'dados': info})
     return jsonify({'encontrado': False})
+
+
+# ============================================================
+# ROTAS COFEMA (Código do Fornecedor + Quantidade)
+# ============================================================
+@app.route('/api/cofema/processar', methods=['POST'])
+def processar_pdf_cofema():
+    """Processa um ou mais PDFs no padrão COFEMA (apenas Cód Forn e Quantidade)."""
+    if 'arquivos' not in request.files:
+        return jsonify({'erro': 'Nenhum arquivo enviado'}), 400
+
+    arquivos = request.files.getlist('arquivos')
+    dados_atuais = _carregar_json(COFEMA_DADOS_PATH)
+
+    total_itens = 0
+    pedidos_processados = []
+
+    for arquivo in arquivos:
+        if not arquivo.filename.lower().endswith('.pdf'):
+            continue
+
+        temp_path = os.path.join(UPLOADS_DIR, f'temp_{uuid.uuid4().hex}.pdf')
+        arquivo.save(temp_path)
+
+        try:
+            itens, num_pedido = extrair_itens_pdf(temp_path)
+            pedidos_processados.append(num_pedido or arquivo.filename)
+
+            for item in itens:
+                dados_atuais.append({
+                    'codigo': item['cod_forn'],
+                    'quantidade': item['qtde'],
+                    'numero_pedido': item['num_pedido'],
+                    'linha': str(item['seq']),
+                })
+                total_itens += 1
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+
+    _salvar_json(COFEMA_DADOS_PATH, dados_atuais)
+
+    return jsonify({
+        'sucesso': True,
+        'total_itens_adicionados': total_itens,
+        'pedidos_processados': pedidos_processados,
+        'total_registros_planilha': len(dados_atuais),
+    })
+
+
+@app.route('/api/cofema/dados')
+def obter_dados_cofema():
+    """Retorna todos os registros da planilha COFEMA."""
+    dados = _carregar_json(COFEMA_DADOS_PATH)
+    return jsonify({'dados': dados, 'total': len(dados)})
+
+
+@app.route('/api/cofema/dados/limpar', methods=['POST'])
+def limpar_dados_cofema_route():
+    """Limpa todos os registros da planilha COFEMA."""
+    _salvar_json(COFEMA_DADOS_PATH, [])
+    return jsonify({'sucesso': True, 'mensagem': 'Planilha COFEMA limpa com sucesso'})
+
+
+@app.route('/api/cofema/dados/excluir', methods=['POST'])
+def excluir_registro_cofema():
+    """Exclui um registro específico da planilha COFEMA por índice."""
+    indice = request.json.get('indice')
+    if indice is None:
+        return jsonify({'erro': 'Índice não informado'}), 400
+
+    dados = _carregar_json(COFEMA_DADOS_PATH)
+    if 0 <= indice < len(dados):
+        removido = dados.pop(indice)
+        _salvar_json(COFEMA_DADOS_PATH, dados)
+        return jsonify({
+            'sucesso': True,
+            'mensagem': f'Registro {removido.get("codigo", "")} removido',
+            'total': len(dados),
+        })
+    return jsonify({'erro': 'Índice inválido'}), 400
+
+
+@app.route('/api/cofema/exportar')
+def exportar_excel_cofema():
+    """Exporta os dados COFEMA no modelo simples (Código | Quantidade)."""
+    dados = _carregar_json(COFEMA_DADOS_PATH)
+    if not dados:
+        return jsonify({'erro': 'Nenhum dado COFEMA para exportar'}), 400
+
+    from openpyxl.styles import Font
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Plan1'
+
+    fonte = Font(name='Calibri', size=11)
+
+    c1 = ws.cell(row=1, column=1, value='Código')
+    c1.font = fonte
+    c2 = ws.cell(row=1, column=2, value='Quantidade')
+    c2.font = fonte
+
+    for row_idx, item in enumerate(dados, 2):
+        cell_cod = ws.cell(row=row_idx, column=1, value=str(item.get('codigo', '')).strip())
+        cell_cod.font = fonte
+
+        qtd_raw = item.get('quantidade', '')
+        qtd_val = qtd_raw
+        try:
+            num = float(str(qtd_raw).replace(',', '.'))
+            qtd_val = int(num) if num.is_integer() else num
+        except (ValueError, TypeError):
+            pass
+
+        cell_qtd = ws.cell(row=row_idx, column=2, value=qtd_val)
+        cell_qtd.font = fonte
+
+    ws.column_dimensions['A'].width = 14
+    ws.column_dimensions['B'].width = 14
+
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    filename = f'Pedido_COFEMA_{timestamp}.xlsx'
+    filepath = os.path.join(EXPORTS_DIR, filename)
+    wb.save(filepath)
+
+    return send_file(
+        filepath,
+        as_attachment=True,
+        download_name=filename,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
 
 
 if __name__ == '__main__':

@@ -7,3 +7,4 @@ venv/
 uploads/*.pdf
 exports/*.xlsx
 data/dados_planilha.json
+data/dados_cofema.json
